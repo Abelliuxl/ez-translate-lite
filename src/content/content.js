@@ -95,6 +95,7 @@ let chatAttachedImageUrl = '';
 let activeChatRequestId = null;
 let currentDialogType = null; // 'translate' | 'creation' | 'chat' | null
 let lastSelectedText = '';
+let lastSelectionEditableElement = null;
 let lastContextMenuPoint = { x: Math.floor(window.innerWidth / 2), y: Math.floor(window.innerHeight / 2) };
 let lastContextMenuImageElement = null;
 let chatAttachedImageSourceUrl = '';
@@ -200,6 +201,7 @@ function handleRuntimeMessage(message) {
     }
 
     if (message.type === 'creation_stream') {
+        if (!activeTranslationRequestId || message.requestId !== activeTranslationRequestId) return;
         applyCreationStreamUpdate(message);
         return;
     }
@@ -378,8 +380,6 @@ function tryShowSelectionToolbar(target, clientX, clientY) {
     if (!isEnabled) return false;
     if (isTranslateUiTarget(target)) return false;
 
-    removeTranslationUI();
-
     const editableContext = getEditableSelectionContext(target)
         || getGestureTextControlSelectionContext()
         || getRecentEditableSelectionContext();
@@ -389,12 +389,23 @@ function tryShowSelectionToolbar(target, clientX, clientY) {
 
     if (!selectedText) return false;
 
+    const editableElement = editableContext ? editableContext.element : null;
+    const selectionUiVisible = actionToolbar || (resultPopover && currentDialogType !== 'chat');
+    if (selectionUiVisible && selectedText === lastSelectedText && editableElement === lastSelectionEditableElement) {
+        // Some editors emit another selection event while a toolbar button is being clicked.
+        // Rebuilding the same toolbar would discard the click or close the result popover.
+        return true;
+    }
+
+    removeTranslationUI();
+
     if (!isExtensionContextValid()) {
         showResultPopover(clientX, clientY, getRefreshRequiredMessage());
         return true;
     }
 
     lastSelectedText = selectedText;
+    lastSelectionEditableElement = editableElement;
     setLastSelectedText(selectedText);
     createSelectionToolbar(clientX, clientY, selectedText, editableContext);
     return true;
@@ -1268,13 +1279,13 @@ function handleCreationClick(x, y, selectedText) {
 
     requestCreation(selectedText, { stream: true, requestId })
         .then(result => {
-            if (currentDialogType !== 'creation') return;
+            if (currentDialogType !== 'creation' || activeTranslationRequestId !== requestId) return;
             if (result.model) setResultPopoverModel(result.model);
             if (result.content) updateResultPopover(result.content);
             setResultPopoverThinking(false);
         })
         .catch(error => {
-            if (currentDialogType !== 'creation') return;
+            if (currentDialogType !== 'creation' || activeTranslationRequestId !== requestId) return;
             setResultPopoverThinking(false);
             updateResultPopover(error.message || '创作失败');
         });
