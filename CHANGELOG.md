@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 Older versions are summarized in their respective GitHub releases.
 
+## [2.4.1] - 2026-12-14
+
+### Fixed
+
+- Preserve the selection toolbar and result popover when an editor emits repeated
+  selection events, fixing interrupted creation actions on X and similar sites.
+- Ignore late creation updates from earlier requests so they cannot overwrite the
+  active result.
+
 ## [2.4.0] - 2026-08-30
 
 ### Added
