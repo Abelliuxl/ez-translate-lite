@@ -553,7 +553,9 @@ async function handleAsk({ messages, stream, requestId, sender, sendResponse }) 
         const settingsResult = await storage.get([
             'askConfigId',
             'askSearchEnabled',
+            'askSearchProvider',
             'askTavilyApiKey',
+            'askExaApiKey',
             'askVisionEnabled',
             'askVisionConfigId',
             'configurations'
@@ -678,8 +680,8 @@ async function handleAsk({ messages, stream, requestId, sender, sendResponse }) 
             return;
         }
 
-        const hasSearchConfig = settingsResult.askSearchEnabled === true && Boolean((settingsResult.askTavilyApiKey || '').trim());
-        const useAskTools = hasSearchConfig || visionCtx !== null;
+        const search = getAskSearchConfig(settingsResult);
+        const useAskTools = search !== null || visionCtx !== null;
         const isFirstAskTurn = askMessages.every(m => m.role !== 'assistant');
 
         // Cold-start: on the first turn, inject a 2-line describe_image(short) summary so
@@ -732,7 +734,7 @@ async function handleAsk({ messages, stream, requestId, sender, sendResponse }) 
                 serverUrl,
                 model: selectedModel,
                 messages: askMessages,
-                tavilyApiKey: settingsResult.askTavilyApiKey.trim(),
+                search,
                 visionCtx,
                 onProgress: sendProgress
             });
@@ -1449,13 +1451,22 @@ function buildOpenAICompatibleHeaders(endpoint, apiKey) {
     return headers;
 }
 
-function buildAskToolDefinitions() {
-    return [
+function getAskSearchConfig(settings) {
+    if (settings.askSearchEnabled !== true) return null;
+    if (settings.askSearchProvider === 'exa') {
+        return { provider: 'exa', apiKey: (settings.askExaApiKey || '').trim() };
+    }
+    const apiKey = (settings.askTavilyApiKey || '').trim();
+    return apiKey ? { provider: 'tavily', apiKey } : null;
+}
+
+function buildAskToolDefinitions(search, hasVision) {
+    const webTools = [
         {
             type: 'function',
             function: {
-                name: 'tavily_search',
-                description: 'Search the web with Tavily for current or external information.',
+                name: 'web_search',
+                description: 'Search the web for current or external information.',
                 parameters: {
                     type: 'object',
                     properties: {
@@ -1463,12 +1474,14 @@ function buildAskToolDefinitions() {
                             type: 'string',
                             description: 'Search query.'
                         },
-                        max_results: {
-                            type: 'integer',
-                            description: 'Number of search results to return, 1 to 5.',
-                            minimum: 1,
-                            maximum: ASK_TOOL_LIMITS.maxSearchResults
-                        }
+                        ...(search?.provider === 'tavily' && {
+                            max_results: {
+                                type: 'integer',
+                                description: 'Number of search results to return, 1 to 5.',
+                                minimum: 1,
+                                maximum: ASK_TOOL_LIMITS.maxSearchResults
+                            }
+                        })
                     },
                     required: ['query']
                 }
@@ -1490,7 +1503,9 @@ function buildAskToolDefinitions() {
                     required: ['url']
                 }
             }
-        },
+        }
+    ];
+    const visionTools = [
         {
             type: 'function',
             function: {
@@ -1557,9 +1572,10 @@ function buildAskToolDefinitions() {
             }
         }
     ];
+    return [...(search ? webTools : []), ...(hasVision ? visionTools : [])];
 }
 
-function normalizeAskMessagesForTools(messages) {
+function normalizeAskMessagesForTools(messages, search) {
     const safeMessages = Array.isArray(messages) ? messages.filter(m =>
         m && (typeof m.content === 'string' || Array.isArray(m.content))
     ) : [];
@@ -1568,6 +1584,7 @@ function normalizeAskMessagesForTools(messages) {
         content: m.content
     }));
 
+    if (!search) return normalized;
     const firstSystem = normalized.find(m => m.role === 'system' && typeof m.content === 'string');
     if (firstSystem) {
         firstSystem.content = `${ASK_WEB_TOOLS_SYSTEM_PROMPT}\n\n${firstSystem.content}`;
@@ -1580,7 +1597,7 @@ function normalizeAskMessagesForTools(messages) {
     ];
 }
 
-async function callOpenAICompatibleAskWithTools({ config, apiKey, serverUrl, model, messages, tavilyApiKey, visionCtx = null, onProgress = null }) {
+async function callOpenAICompatibleAskWithTools({ config, apiKey, serverUrl, model, messages, search, visionCtx = null, onProgress = null }) {
     const endpoints = getOpenAICompatibleChatEndpoints(config, serverUrl, model);
     let lastError = null;
 
@@ -1591,7 +1608,7 @@ async function callOpenAICompatibleAskWithTools({ config, apiKey, serverUrl, mod
                 apiKey,
                 model,
                 messages,
-                tavilyApiKey,
+                search,
                 visionCtx,
                 onProgress
             });
@@ -1607,10 +1624,10 @@ async function callOpenAICompatibleAskWithTools({ config, apiKey, serverUrl, mod
     throw lastError || new Error('Ask 联网搜索请求失败');
 }
 
-async function callOpenAICompatibleAskWithToolsAtEndpoint({ endpoint, apiKey, model, messages, tavilyApiKey, visionCtx = null, onProgress = null }) {
+async function callOpenAICompatibleAskWithToolsAtEndpoint({ endpoint, apiKey, model, messages, search, visionCtx = null, onProgress = null }) {
     const headers = buildOpenAICompatibleHeaders(endpoint, apiKey);
-    const conversation = normalizeAskMessagesForTools(messages);
-    const tools = buildAskToolDefinitions();
+    const conversation = normalizeAskMessagesForTools(messages, search);
+    const tools = buildAskToolDefinitions(search, Boolean(visionCtx));
     const toolState = {
         searches: 0,
         fetches: 0
@@ -1674,7 +1691,7 @@ async function callOpenAICompatibleAskWithToolsAtEndpoint({ endpoint, apiKey, mo
             const toolResult = await executeAskTool({
                 toolName,
                 args,
-                tavilyApiKey,
+                search,
                 toolState,
                 emitToolStatus,
                 visionCtx
@@ -1723,20 +1740,21 @@ function parseToolCallArguments(rawArgs) {
     }
 }
 
-async function executeAskTool({ toolName, args, tavilyApiKey, toolState, emitToolStatus, visionCtx = null }) {
-    if (toolName === 'tavily_search') {
+async function executeAskTool({ toolName, args, search, toolState, emitToolStatus, visionCtx = null }) {
+    if (search && toolName === 'web_search') {
         if (toolState.searches >= ASK_TOOL_LIMITS.maxSearches) {
             return { error: `搜索次数已达上限 ${ASK_TOOL_LIMITS.maxSearches}` };
         }
         toolState.searches += 1;
         const query = String(args.query || '').trim();
         if (!query) return { error: '缺少搜索关键词' };
-        const maxResults = clampInteger(args.max_results, 1, ASK_TOOL_LIMITS.maxSearchResults, ASK_TOOL_LIMITS.maxSearchResults);
         emitToolStatus(`正在搜索：${query}`);
-        return await tavilySearch({ apiKey: tavilyApiKey, query, maxResults });
+        if (search.provider === 'exa') return exaSearch(query, search.apiKey);
+        const maxResults = clampInteger(args.max_results, 1, ASK_TOOL_LIMITS.maxSearchResults, ASK_TOOL_LIMITS.maxSearchResults);
+        return tavilySearch({ apiKey: search.apiKey, query, maxResults });
     }
 
-    if (toolName === 'web_fetch') {
+    if (search && toolName === 'web_fetch') {
         if (toolState.fetches >= ASK_TOOL_LIMITS.maxFetches) {
             return { error: `网页抓取次数已达上限 ${ASK_TOOL_LIMITS.maxFetches}` };
         }
@@ -1828,6 +1846,61 @@ function clampInteger(value, min, max, fallback) {
     const parsed = Number.parseInt(value, 10);
     if (!Number.isFinite(parsed)) return fallback;
     return Math.min(max, Math.max(min, parsed));
+}
+
+// Exa's hosted MCP accepts stateless tools/call requests and returns JSON or SSE.
+async function exaSearch(query, apiKey) {
+    const numResults = 10;
+    try {
+        const response = await fetch('https://mcp.exa.ai/mcp?tools=web_search_advanced_exa&dynamicHighlights=true', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json, text/event-stream',
+                ...(apiKey && { 'x-api-key': apiKey })
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(20000),
+            body: JSON.stringify({
+                jsonrpc: '2.0', id: 1, method: 'tools/call',
+                params: {
+                    name: 'web_search_advanced_exa',
+                    arguments: { query, type: 'auto', numResults, enableHighlights: true }
+                }
+            })
+        });
+        if (!response.ok) {
+            let error = 'Exa 搜索失败';
+            if (response.status === 429) error = 'Exa 搜索已限流，请稍后重试';
+            if (apiKey && [401, 403].includes(response.status)) error = 'Exa 鉴权失败，请检查 API Key 和账户权限';
+            return { error, status: response.status };
+        }
+
+        const body = await response.text();
+        const rpc = response.headers.get('content-type')?.includes('text/event-stream')
+            ? body.split(/\r?\n\r?\n/).map(event => event.split(/\r?\n/)
+                .filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('\n'))
+                .filter(Boolean).map(data => JSON.parse(data)).find(message => message.id === 1)
+            : JSON.parse(body);
+        const result = rpc?.result;
+        const text = result?.content?.find(item => item.type === 'text')?.text;
+        if (rpc?.error || result?.isError) {
+            return { error: String(rpc.error?.message || text || 'Exa 搜索失败').slice(0, 300) };
+        }
+        const data = result?.structuredContent || JSON.parse(text);
+        if (!Array.isArray(data.results)) return { error: 'Exa 未返回有效的搜索结果' };
+        return {
+            query,
+            results: data.results.slice(0, numResults).map((item, index) => ({
+                id: index + 1,
+                title: String(item.title || '').slice(0, 200),
+                url: String(item.url || ''),
+                content: item.highlights?.join('\n') || ''
+            }))
+        };
+    } catch (error) {
+        return { error: error.name === 'TimeoutError' ? 'Exa 搜索超时' : 'Exa 请求失败或响应格式异常' };
+    }
 }
 
 async function tavilySearch({ apiKey, query, maxResults }) {

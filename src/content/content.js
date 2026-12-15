@@ -101,6 +101,8 @@ let lastContextMenuImageElement = null;
 let chatAttachedImageSourceUrl = '';
 let chatAttachedImagePreparing = false;
 let chatContextInjected = false;
+let imageAskHoverButton = null;
+let hoveredAskImage = null;
 
 const ASK_CONTEXT_SYSTEM_PROMPT = [
     '你是一个严肃、准确、克制的文本解读助手。',
@@ -165,6 +167,7 @@ function initializeExtensionState() {
             }
             if (changes.askEnabled) {
                 askEnabled = changes.askEnabled.newValue;
+                if (!askEnabled) hideImageAskHoverButton();
             }
             if (changes.askConfigId) {
                 askConfigId = changes.askConfigId.newValue;
@@ -353,6 +356,77 @@ document.addEventListener('contextmenu', (event) => {
     };
     lastContextMenuImageElement = event.target instanceof HTMLImageElement ? event.target : null;
 }, true);
+
+// X places an interactive layer over photos, so the pointer target is often
+// the layer rather than the image itself.
+if (typeof location !== 'undefined' && /^(?:www\.|mobile\.)?(?:x\.com|twitter\.com)$/i.test(location.hostname)) {
+    document.addEventListener('mousemove', updateImageAskHover, true);
+    document.addEventListener('scroll', hideImageAskHoverButton, true);
+    window.addEventListener('resize', hideImageAskHoverButton);
+    document.addEventListener('mouseleave', hideImageAskHoverButton);
+}
+
+function findHoveredXPhoto(target, x, y) {
+    const photo = target instanceof Element && target.closest('[data-testid="tweetPhoto"], a[href*="/photo/"], [data-testid="swipe-to-dismiss"]');
+    if (!photo) return null;
+    return Array.from(photo.querySelectorAll('img')).find(image => {
+        const url = image.currentSrc || image.src || '';
+        if (!/^https:\/\/pbs\.twimg\.com\/media\//i.test(url)) return false;
+        const rect = image.getBoundingClientRect();
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }) || null;
+}
+
+function updateImageAskHover(event) {
+    if (!askEnabled) return;
+    if (imageAskHoverButton && imageAskHoverButton.contains(event.target)) return;
+    const image = findHoveredXPhoto(event.target, event.clientX, event.clientY);
+    if (!image) {
+        // Keep the button reachable across X's rounded photo corners.
+        if (imageAskHoverButton && hoveredAskImage?.isConnected) {
+            const button = imageAskHoverButton.getBoundingClientRect();
+            const margin = 14;
+            if (event.clientX >= button.left - margin && event.clientX <= button.right + margin &&
+                event.clientY >= button.top - margin && event.clientY <= button.bottom + margin) return;
+        }
+        hideImageAskHoverButton();
+        return;
+    }
+    hoveredAskImage = image;
+    if (!imageAskHoverButton) {
+        imageAskHoverButton = document.createElement('button');
+        imageAskHoverButton.type = 'button';
+        imageAskHoverButton.id = 'llm-translate-image-ask';
+        imageAskHoverButton.title = 'Ask AI';
+        imageAskHoverButton.setAttribute('aria-label', 'Ask AI');
+        imageAskHoverButton.textContent = '?';
+        imageAskHoverButton.addEventListener('click', (clickEvent) => {
+            clickEvent.preventDefault();
+            clickEvent.stopPropagation();
+            const selectedImage = hoveredAskImage;
+            if (!selectedImage) return;
+            const imageUrl = selectedImage.currentSrc || selectedImage.src;
+            const point = { x: clickEvent.clientX, y: clickEvent.clientY };
+            hideImageAskHoverButton();
+            handleImageAsk(imageUrl, selectedImage, point);
+        });
+        document.documentElement.appendChild(imageAskHoverButton);
+    }
+    const rect = image.getBoundingClientRect();
+    // Place the button just outside the photo. When it touches the viewport's
+    // right edge, use the space above its upper-right corner instead.
+    const buttonSize = 30;
+    const fitsRight = rect.right + buttonSize <= window.innerWidth;
+    const top = fitsRight ? rect.top : rect.top - buttonSize;
+    imageAskHoverButton.style.left = `${Math.max(0, fitsRight ? rect.right : Math.min(rect.right - buttonSize, window.innerWidth - buttonSize))}px`;
+    imageAskHoverButton.style.top = `${Math.max(0, Math.min(top, window.innerHeight - buttonSize))}px`;
+}
+
+function hideImageAskHoverButton() {
+    if (imageAskHoverButton) imageAskHoverButton.remove();
+    imageAskHoverButton = null;
+    hoveredAskImage = null;
+}
 
 function scheduleSelectionToolbar(event) {
     const target = event.target;
@@ -1370,7 +1444,7 @@ function handleAskClick(x, y, selectedText, attachedTranslation) {
     }
 }
 
-async function handleImageAsk(imageUrl) {
+async function handleImageAsk(imageUrl, imageElement = lastContextMenuImageElement, point = lastContextMenuPoint) {
     if (!imageUrl) return;
 
     removeSelectionActionUI();
@@ -1384,10 +1458,10 @@ async function handleImageAsk(imageUrl) {
     chatContextInjected = false;
     activeChatRequestId = null;
 
-    showChatDialog(lastContextMenuPoint.x, lastContextMenuPoint.y);
+    showChatDialog(point.x, point.y);
 
     try {
-        const imageDataUrl = await getImageAttachmentDataUrl(imageUrl, lastContextMenuImageElement);
+        const imageDataUrl = await getImageAttachmentDataUrl(imageUrl, imageElement);
         if (imageDataUrl) {
             chatAttachedImageUrl = imageDataUrl;
             chatAttachedImageSourceUrl = imageUrl;

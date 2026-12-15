@@ -1,6 +1,6 @@
 # Privacy Policy for EZ Translate Lite
 
-Last updated: March 13, 2026
+Last updated: December 16, 2026
 
 EZ Translate Lite ("the Extension") is developed and maintained by Abel Liu.
 
@@ -43,13 +43,15 @@ Data is used only to provide the Extension's translation functionality, includin
 
 The Extension allows users to configure third-party AI/LLM providers. When translation is triggered, user-selected text and required request parameters are sent directly to the selected provider endpoint.
 
+When Ask web search is enabled, model-generated queries are sent to the selected search service (Tavily or Exa hosted MCP). The extension may also request pages from websites selected by the model and send excerpts to the configured AI provider. Hovering over a photo does not send it to a search service.
+
 These providers process data under their own terms and privacy policies. Users are responsible for reviewing and accepting the selected provider's policies.
 
 ## Data Sharing
 
 - The Extension does not sell user data.
 - The Extension does not share data with unrelated third parties.
-- Data is transmitted only to the user-configured translation provider to fulfill user requests.
+- Data is transmitted to the services described above to fulfill user requests.
 
 ## Security
 

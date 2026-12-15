@@ -162,12 +162,26 @@
             <div class="form-group">
                 <label class="checkbox-label">
                     <input type="checkbox" id="ask-search-toggle">
-                    启用 Tavily 联网搜索
+                    启用联网搜索
                 </label>
-                <p class="hint">开启并填写 Tavily API Key 后，Ask 会使用 OpenAI-compatible tool call 自动搜索和抓取网页；关闭或未填写 Key 时保持纯 LLM 对话。</p>
+                <p class="hint">需要支持工具调用的 OpenAI 兼容模型。开启后，模型可将搜索词发送给所选服务并读取网页。</p>
             </div>
 
             <div class="form-group">
+                <label for="ask-search-provider">搜索服务</label>
+                <select id="ask-search-provider">
+                    <option value="tavily">Tavily</option>
+                    <option value="exa">Exa 云端 MCP</option>
+                </select>
+            </div>
+
+            <div class="form-group" id="ask-exa-settings" hidden>
+                <label for="ask-exa-api-key">Exa API Key（可选）</label>
+                <input type="password" id="ask-exa-api-key" placeholder="留空使用免费额度" autocomplete="off">
+                <p class="hint">填写后使用你的 Exa 账户额度。云端 MCP 使用 Auto 搜索和 Dynamic Highlights，每次最多返回 10 条结果。</p>
+            </div>
+
+            <div class="form-group" id="ask-tavily-settings">
                 <label for="ask-tavily-api-key">Tavily API Key</label>
                 <input type="password" id="ask-tavily-api-key" placeholder="tvly-...">
             </div>

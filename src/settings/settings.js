@@ -197,7 +197,9 @@ const SYNC_DATA_KEYS = [
     'askConfigId',
     'askFontSize',
     'askSearchEnabled',
+    'askSearchProvider',
     'askTavilyApiKey',
+    'askExaApiKey',
     'askVisionEnabled',
     'askVisionConfigId',
     'thinkingProfileRules'
@@ -1354,7 +1356,9 @@ function setupEventListeners() {
     elFeature.askConfigSelect.addEventListener('change', saveAskSettings);
     elFeature.askFontSize.addEventListener('change', saveAskSettings);
     elFeature.askSearchToggle.addEventListener('change', saveAskSettings);
+    elFeature.askSearchProvider.addEventListener('change', saveAskSettings);
     elFeature.askTavilyApiKey.addEventListener('input', saveAskSettings);
+    elFeature.askExaApiKey.addEventListener('input', saveAskSettings);
     elFeature.askVisionToggle.addEventListener('change', saveAskSettings);
     elFeature.askVisionConfigSelect.addEventListener('change', saveAskSettings);
 
@@ -1376,7 +1380,9 @@ let askEnabled = false;
 let askConfigId = '';
 let askFontSize = '12';
 let askSearchEnabled = false;
+let askSearchProvider = 'tavily';
 let askTavilyApiKey = '';
+let askExaApiKey = '';
 let askVisionEnabled = false;
 let askVisionConfigId = '';
 
@@ -1396,7 +1402,9 @@ const elFeature = {
     askConfigSelect: $('ask-config-select'),
     askFontSize: $('ask-font-size'),
     askSearchToggle: $('ask-search-toggle'),
+    askSearchProvider: $('ask-search-provider'),
     askTavilyApiKey: $('ask-tavily-api-key'),
+    askExaApiKey: $('ask-exa-api-key'),
     askVisionToggle: $('ask-vision-toggle'),
     askVisionConfigSelect: $('ask-vision-config-select'),
 };
@@ -1431,7 +1439,7 @@ async function loadFeatureSettings() {
     const storage = getStorage();
     const result = await storage.get([
         'creationEnabled', 'creationConfigId', 'creationPrompt',
-        'askEnabled', 'askConfigId', 'askFontSize', 'askSearchEnabled', 'askTavilyApiKey', 'askVisionEnabled', 'askVisionConfigId'
+        'askEnabled', 'askConfigId', 'askFontSize', 'askSearchEnabled', 'askSearchProvider', 'askTavilyApiKey', 'askExaApiKey', 'askVisionEnabled', 'askVisionConfigId'
     ]);
     creationEnabled = result.creationEnabled === true;
     creationConfigId = result.creationConfigId || '';
@@ -1440,7 +1448,9 @@ async function loadFeatureSettings() {
     askConfigId = result.askConfigId || '';
     askFontSize = result.askFontSize || '12';
     askSearchEnabled = result.askSearchEnabled === true;
+    askSearchProvider = result.askSearchProvider === 'exa' ? 'exa' : 'tavily';
     askTavilyApiKey = result.askTavilyApiKey || '';
+    askExaApiKey = result.askExaApiKey || '';
     askVisionEnabled = result.askVisionEnabled === true;
     askVisionConfigId = result.askVisionConfigId || '';
 }
@@ -1453,11 +1463,19 @@ function applyCreationUI() {
     renderCreationConfigSelect();
 }
 
+function updateSearchProviderUI() {
+    $('ask-tavily-settings').hidden = askSearchProvider === 'exa';
+    $('ask-exa-settings').hidden = askSearchProvider !== 'exa';
+}
+
 function applyAskUI() {
     elFeature.askToggle.checked = askEnabled;
     elFeature.askFontSize.value = askFontSize;
     elFeature.askSearchToggle.checked = askSearchEnabled;
+    elFeature.askSearchProvider.value = askSearchProvider;
+    updateSearchProviderUI();
     elFeature.askTavilyApiKey.value = askTavilyApiKey;
+    elFeature.askExaApiKey.value = askExaApiKey;
     elFeature.askVisionToggle.checked = askVisionEnabled;
     const tab = $('tab-ask');
     tab.classList.toggle('disabled', !askEnabled);
@@ -1480,13 +1498,16 @@ async function saveAskSettings() {
     askConfigId = elFeature.askConfigSelect.value;
     askFontSize = elFeature.askFontSize.value;
     askSearchEnabled = elFeature.askSearchToggle.checked;
+    askSearchProvider = elFeature.askSearchProvider.value;
+    updateSearchProviderUI();
     askTavilyApiKey = elFeature.askTavilyApiKey.value.trim();
+    askExaApiKey = elFeature.askExaApiKey.value.trim();
     askVisionEnabled = elFeature.askVisionToggle.checked;
     askVisionConfigId = elFeature.askVisionConfigSelect.value;
     const tab = $('tab-ask');
     tab.classList.toggle('disabled', !askEnabled);
     elFeature.askVisionConfigSelect.disabled = !askVisionEnabled || configurations.length === 0;
-    await saveSyncedValues({ askEnabled, askConfigId, askFontSize, askSearchEnabled, askTavilyApiKey, askVisionEnabled, askVisionConfigId });
+    await saveSyncedValues({ askEnabled, askConfigId, askFontSize, askSearchEnabled, askSearchProvider, askTavilyApiKey, askExaApiKey, askVisionEnabled, askVisionConfigId });
 }
 
 // --- 功能配置选择 ---
@@ -1761,7 +1782,9 @@ async function applySyncedSnapshot(snapshot) {
     askConfigId = merged.askConfigId || '';
     askFontSize = merged.askFontSize || '12';
     askSearchEnabled = merged.askSearchEnabled === true;
+    askSearchProvider = merged.askSearchProvider === 'exa' ? 'exa' : 'tavily';
     askTavilyApiKey = merged.askTavilyApiKey || '';
+    askExaApiKey = merged.askExaApiKey || '';
     askVisionEnabled = merged.askVisionEnabled === true;
     askVisionConfigId = merged.askVisionConfigId || '';
 }

@@ -3,6 +3,19 @@
 All notable changes to this project are documented in this file.
 Older versions are summarized in their respective GitHub releases.
 
+## [2.5.0] - 2026-12-16
+
+### Added
+
+- Open Ask from a hover button beside photos on X.
+- Choose Tavily or Exa for Ask web search. Exa uses hosted MCP with Auto
+  search, Dynamic Highlights, up to 10 results and an optional API key.
+- Include the search provider and optional Exa key in WebDAV backups.
+
+### Changed
+
+- Use a near-black background and neutral grays in Ask dark mode.
+
 ## [2.4.1] - 2026-12-14
 
 ### Fixed
